@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, type FormEvent } from 'react';
 import { api, ApiError, type AlbumSummary } from '@/lib/api';
+import { clearAccountCache } from '@/lib/offline';
 import { useRequireUser } from '@/lib/useRequireUser';
 import { IconPlus, IconTrash } from '@/components/album/Icons';
 
@@ -49,6 +50,7 @@ export default function AlbumsPage() {
 
   const logout = async () => {
     await api.logout().catch(() => undefined);
+    await clearAccountCache();
     router.replace('/login');
   };
 

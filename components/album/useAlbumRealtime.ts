@@ -21,7 +21,9 @@ interface Handlers {
  * S'abonne aux changements d'un album via WebSocket (/api/ws, relayé par Next.js vers l'API).
  * Se reconnecte tout seul (attente croissante, jusqu'à 30 s) après une coupure réseau.
  */
-export function useAlbumRealtime(albumId: string, clientId: string, handlers: Handlers) {
+export function useAlbumRealtime(albumId: string, clientId: string, handlers: Handlers, opts: { resyncOnConnect?: boolean } = {}) {
+  // Album chargé depuis la copie de l'appareil : on rattrape dès la première connexion.
+  const resyncFirstRef = useRef(!!opts.resyncOnConnect);
   const [viewers, setViewers] = useState(1);
   const [lastEditor, setLastEditor] = useState<string | null>(null);
   const handlersRef = useRef(handlers);
@@ -33,7 +35,7 @@ export function useAlbumRealtime(albumId: string, clientId: string, handlers: Ha
     let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let editorTimer: ReturnType<typeof setTimeout> | undefined;
     let stopped = false;
-    let everConnected = false;
+    let everConnected = resyncFirstRef.current;
 
     const connect = () => {
       const proto = window.location.protocol === 'https:' ? 'wss' : 'ws';
@@ -70,9 +72,19 @@ export function useAlbumRealtime(albumId: string, clientId: string, handlers: Ha
       };
     };
 
+    // Retour du réseau : on se reconnecte tout de suite, sans attendre la prochaine tentative.
+    const onOnline = () => {
+      if (stopped || (ws && ws.readyState <= WebSocket.OPEN)) return;
+      clearTimeout(retryTimer);
+      retry = 0;
+      connect();
+    };
+    window.addEventListener('online', onOnline);
+
     connect();
     return () => {
       stopped = true;
+      window.removeEventListener('online', onOnline);
       clearTimeout(retryTimer);
       clearTimeout(editorTimer);
       ws?.close();

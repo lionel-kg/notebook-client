@@ -182,3 +182,58 @@ export const IconUnlock = ({ size }: P) => (
     <path d="M8 11V8a4 4 0 0 1 7.5-2" />
   </Svg>
 );
+export const IconPlay = ({ size }: P) => (
+  <Svg size={size}>
+    <path d="M7 4.5v15l12-7.5z" />
+  </Svg>
+);
+export const IconPause = ({ size }: P) => (
+  <Svg size={size}>
+    <path d="M8 5v14M16 5v14" />
+  </Svg>
+);
+export const IconHistory = ({ size }: P) => (
+  <Svg size={size}>
+    <path d="M3 12a9 9 0 1 0 2.6-6.4L3 8" />
+    <path d="M3 3v5h5" />
+    <path d="M12 7v5l3 2" />
+  </Svg>
+);
+export const IconPages = ({ size }: P) => (
+  <Svg size={size}>
+    <rect x="3" y="3" width="7" height="8" rx="1.5" />
+    <rect x="14" y="3" width="7" height="8" rx="1.5" />
+    <rect x="3" y="14" width="7" height="7" rx="1.5" />
+    <rect x="14" y="14" width="7" height="7" rx="1.5" />
+  </Svg>
+);
+export const IconImport = ({ size }: P) => (
+  <Svg size={size}>
+    <rect x="6" y="3" width="14" height="12" rx="2" />
+    <path d="M3 8v10a2 2 0 0 0 2 2h11" />
+    <path d="M13 6.5v5M10.5 9h5" />
+  </Svg>
+);
+export const IconMore = ({ size }: P) => (
+  <Svg size={size}>
+    <circle cx="5" cy="12" r="1.3" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.3" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.3" fill="currentColor" />
+  </Svg>
+);
+export const IconGrip = ({ size }: P) => (
+  <Svg size={size}>
+    <circle cx="9" cy="6" r="1.2" fill="currentColor" />
+    <circle cx="15" cy="6" r="1.2" fill="currentColor" />
+    <circle cx="9" cy="12" r="1.2" fill="currentColor" />
+    <circle cx="15" cy="12" r="1.2" fill="currentColor" />
+    <circle cx="9" cy="18" r="1.2" fill="currentColor" />
+    <circle cx="15" cy="18" r="1.2" fill="currentColor" />
+  </Svg>
+);
+export const IconCloudOff = ({ size }: P) => (
+  <Svg size={size}>
+    <path d="M3 3l18 18" />
+    <path d="M8.5 7.2A6 6 0 0 1 17.7 10H18a4 4 0 0 1 2.3 7.3M17 19H7a5 5 0 0 1-1.6-9.7" />
+  </Svg>
+);

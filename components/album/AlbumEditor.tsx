@@ -2,12 +2,16 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { api } from '@/lib/api';
+import { BulkImport } from './BulkImport';
 import { DesktopEditor } from './DesktopEditor';
 import { ExportStage } from './ExportStage';
 import { canShareFile, downloadBlob, pagesToPdf, pageToPng, slugify } from './exportAlbum';
 import { MobileEditor } from './MobileEditor';
+import { PageSorter } from './PageSorter';
 import { PhotoLightbox } from './PhotoLightbox';
+import { Slideshow } from './Slideshow';
 import { useAlbumEditor } from './useAlbumEditor';
+import { VersionHistory } from './VersionHistory';
 import { useAlbumRealtime } from './useAlbumRealtime';
 import type { Page } from './types';
 
@@ -30,6 +34,10 @@ interface Props {
   subtitle: string;
   deskColor: string;
   initialPages: Page[];
+  /** Dernier état connu du serveur, si différent (modifications hors ligne retrouvées sur l'appareil) */
+  serverPages?: Page[];
+  /** Album chargé depuis la copie de l'appareil (hors ligne) : rafraîchi dès le retour du réseau */
+  stale?: boolean;
   onBack: (flush: () => Promise<void>) => void;
   /** L'album a été supprimé pendant qu'on le regardait */
   onDeleted: (by: string) => void;
@@ -44,9 +52,19 @@ interface Props {
   loginHref?: string;
 }
 
-export function AlbumEditor({ albumId, title, subtitle, deskColor, initialPages, onBack, onDeleted, canEdit, startInEdit = false, owner, backLabel, loginHref }: Props) {
+/** Fenêtres ouvertes par-dessus l'album */
+type Panel =
+  | { kind: 'slideshow'; start: number }
+  | { kind: 'sorter'; current: number }
+  | { kind: 'history' }
+  | { kind: 'bulk'; files: File[] | null; page: number };
+
+/** Au-delà, les photos choisies d'un coup sont proposées en import en masse */
+const BULK_FROM = 5;
+
+export function AlbumEditor({ albumId, title, subtitle, deskColor, initialPages, serverPages, stale = false, onBack, onDeleted, canEdit, startInEdit = false, owner, backLabel, loginHref }: Props) {
   const wide = useWideLayout();
-  const editor = useAlbumEditor(albumId, initialPages, wide === false);
+  const editor = useAlbumEditor(albumId, initialPages, wide === false, serverPages ?? initialPages);
 
   // Aperçu par défaut ; le mode modification est réservé aux personnes connectées.
   const [mode, setMode] = useState<'preview' | 'edit'>(startInEdit && canEdit ? 'edit' : 'preview');
@@ -63,16 +81,45 @@ export function AlbumEditor({ albumId, title, subtitle, deskColor, initialPages,
   const viewIndex = viewing ? photos.indexOf(viewing) : -1;
 
   // Changements des autres personnes en temps réel
-  const live = useAlbumRealtime(albumId, editor.clientId, {
-    onPages: (pages) => editor.applyRemote(pages),
-    onDeleted,
-    onResync: () => {
-      api
-        .publicAlbum(albumId)
-        .then((r) => editor.applyRemote(r.pages))
-        .catch(() => undefined);
+  const live = useAlbumRealtime(
+    albumId,
+    editor.clientId,
+    {
+      onPages: (pages) => editor.applyRemote(pages),
+      onDeleted,
+      onResync: () => {
+        // Toujours la version du serveur (jamais la copie hors ligne de l'appareil)
+        api
+          .publicAlbum(albumId, { fresh: true })
+          .then((r) => editor.applyRemote(r.pages))
+          .catch(() => undefined);
+      },
     },
-  });
+    { resyncOnConnect: stale },
+  );
+
+  /* ---------- Fenêtres : diaporama, réorganisation, historique, import en masse ---------- */
+  const [panel, setPanelState] = useState<Panel | null>(null);
+  const setPanel = (p: Panel | null) => {
+    editor.setSel(null);
+    setPanelState(p);
+  };
+  // Demande aux vues ordinateur / téléphone d'afficher une page
+  const [jump, setJump] = useState<{ page: number; seq: number } | null>(null);
+  const jumpTo = (page: number) => setJump((j) => ({ page, seq: (j?.seq ?? 0) + 1 }));
+  const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => {
+    if (!notice) return;
+    const t = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(t);
+  }, [notice]);
+
+  /** « Ajouter des photos » : beaucoup de photos d'un coup → proposition de les répartir sur des pages */
+  const addPhotos = (page: number, files: File[]) => {
+    const images = files.filter((f) => f.type.startsWith('image/'));
+    if (images.length >= BULK_FROM) setPanel({ kind: 'bulk', files: images, page });
+    else void editor.addPhotos(page, images);
+  };
 
   /* ---------- Export : album en PDF, page en image ---------- */
   type Job = { kind: 'pdf' | 'png'; indices: number[]; done: number };
@@ -123,10 +170,67 @@ export function AlbumEditor({ albumId, title, subtitle, deskColor, initialPages,
     onExportPdf: () => startExport('pdf', editor.pages.map((_, i) => i)),
     onExportPage: (i: number) => startExport('png', [i]),
     onBack: () => onBack(editor.flush),
+    onSlideshow: (start: number) => setPanel({ kind: 'slideshow', start }),
+    onReorder: editing ? (current: number) => setPanel({ kind: 'sorter', current }) : undefined,
+    onHistory: editing ? () => setPanel({ kind: 'history' }) : undefined,
+    onBulkImport: editing ? (page: number) => setPanel({ kind: 'bulk', files: null, page }) : undefined,
+    onAddPhotos: addPhotos,
+    jumpTo: jump,
   };
   return (
     <>
       {wide ? <DesktopEditor {...props} /> : <MobileEditor {...props} />}
+      {panel?.kind === 'slideshow' && (
+        <Slideshow
+          pages={editor.pages}
+          start={panel.start}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel?.kind === 'sorter' && (
+        <PageSorter
+          pages={editor.pages}
+          current={panel.current}
+          touch={!wide}
+          onApply={(ids) => {
+            editor.reorderPages(ids);
+            setNotice('Nouvel ordre des pages enregistré');
+          }}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel?.kind === 'history' && (
+        <VersionHistory
+          albumId={albumId}
+          touch={!wide}
+          flush={editor.flush}
+          onRestored={(pages, when) => {
+            editor.applyRemote(pages);
+            jumpTo(0);
+            setNotice(`Album revenu à la version ${when}`);
+          }}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {panel?.kind === 'bulk' && (
+        <BulkImport
+          editor={editor}
+          files={panel.files}
+          page={panel.page}
+          onDone={(first) => {
+            if (first >= 0) jumpTo(first);
+          }}
+          onClose={() => setPanel(null)}
+        />
+      )}
+      {notice && (
+        <div className="toast notice" role="status">
+          <span>{notice}</span>
+          <button type="button" onClick={() => setNotice(null)} aria-label="Fermer">
+            ×
+          </button>
+        </div>
+      )}
       {!editing && viewIndex !== -1 && (
         <PhotoLightbox photos={photos} index={viewIndex} onIndex={(i) => setViewing(photos[i])} onClose={() => setViewing(null)} />
       )}

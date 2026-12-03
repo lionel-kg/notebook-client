@@ -16,9 +16,11 @@ import {
   IconEraser,
   IconEye,
   IconLock,
+  IconMore,
   IconPaste,
   IconPencil,
   IconPhoto,
+  IconPlay,
   IconPlus,
   IconRedoRot,
   IconText,
@@ -63,6 +65,18 @@ interface Props {
   exporting?: boolean;
   onExportPdf?: () => void;
   onExportPage?: (index: number) => void;
+  /** Diaporama à partir d'une page */
+  onSlideshow?: (start: number) => void;
+  /** Réorganiser les pages (mode modification) */
+  onReorder?: (current: number) => void;
+  /** Historique des versions (mode modification) */
+  onHistory?: () => void;
+  /** Import en masse (mode modification) */
+  onBulkImport?: (page: number) => void;
+  /** Photos choisies : beaucoup d'un coup → import en masse proposé */
+  onAddPhotos?: (page: number, files: File[]) => void;
+  /** Afficher une page (après un import, une restauration…) */
+  jumpTo?: { page: number; seq: number } | null;
 }
 
 /** Activité en temps réel : qui vient de modifier, ou combien de personnes regardent. */
@@ -78,7 +92,7 @@ export function LiveBadge({ viewers, lastEditor }: { viewers: number; lastEditor
 }
 
 /** Vue ordinateur : le livre ouvert en double page, outils à gauche, stickers à droite. */
-export function DesktopEditor({ editor, title, subtitle, deskColor, onBack, readOnly = false, owner, backLabel = 'Albums', loginHref, viewers = 1, lastEditor = null, onToggleMode, onPhotoClick, exporting = false, onExportPdf, onExportPage }: Props) {
+export function DesktopEditor({ editor, title, subtitle, deskColor, onBack, readOnly = false, owner, backLabel = 'Albums', loginHref, viewers = 1, lastEditor = null, onToggleMode, onPhotoClick, exporting = false, onExportPdf, onExportPage, onSlideshow, onReorder, onHistory, onBulkImport, onAddPhotos, jumpTo }: Props) {
   const { pages, sel, selected } = editor;
   const n = pages.length;
 
@@ -149,6 +163,18 @@ export function DesktopEditor({ editor, title, subtitle, deskColor, onBack, read
     setK(Math.max(1, Math.min(kk, newL - 1)));
     setActive(-1);
   };
+
+  // Aller directement à une page (sans animation)
+  useEffect(() => {
+    if (!jumpTo) return;
+    const i = Math.max(0, Math.min(n - 1, jumpTo.page));
+    const slot = slots.indexOf(i);
+    if (slot === -1) return;
+    setK(Math.floor((slot + 1) / 2));
+    setActive(i);
+    editor.setSel(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTo?.seq]);
 
   const chooseTool = (t: Tool) => {
     setTool(t);
@@ -340,7 +366,10 @@ export function DesktopEditor({ editor, title, subtitle, deskColor, onBack, read
       if (!hit) return;
       setTool('move');
       setActive(hit.p);
-      void editor.addPhotos(hit.p, Array.from(e.dataTransfer.files), hit.pt);
+      const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+      // Beaucoup de photos d'un coup : import en masse proposé
+      if (files.length >= 5 && onAddPhotos) onAddPhotos(hit.p, files);
+      else void editor.addPhotos(hit.p, files, hit.pt);
     },
   };
   const pageTitle = (i: number) => (i === 0 ? 'Couverture' : i === n - 1 ? 'Dos' : `Page ${i}`);
@@ -361,6 +390,12 @@ export function DesktopEditor({ editor, title, subtitle, deskColor, onBack, read
               {owner && <span className="by">par {owner}</span>}
               <LiveBadge viewers={viewers} lastEditor={lastEditor} />
             </div>
+            {readOnly && onSlideshow && (
+              <button type="button" className="btn ghost" onClick={() => onSlideshow(visible[0] ?? 0)} style={{ marginLeft: 'auto' }}>
+                <IconPlay size={16} />
+                Diaporama
+              </button>
+            )}
             {readOnly && onToggleMode && (
               <button type="button" className="btn" onClick={onToggleMode}>
                 <IconPencil />
@@ -392,7 +427,8 @@ export function DesktopEditor({ editor, title, subtitle, deskColor, onBack, read
                     const files = Array.from(e.target.files ?? []);
                     e.target.value = '';
                     setTool('move');
-                    void editor.addPhotos(activeIdx, files);
+                    if (onAddPhotos) onAddPhotos(activeIdx, files);
+                    else void editor.addPhotos(activeIdx, files);
                   }}
                 />
               </label>
@@ -529,8 +565,22 @@ export function DesktopEditor({ editor, title, subtitle, deskColor, onBack, read
                 ]}
               />
             )}
+            {!readOnly && (onReorder || onHistory || onBulkImport || onSlideshow) && (
+              <ExportMenu
+                placement="up"
+                label="Plus d'options"
+                iconOnly
+                icon={(sz) => <IconMore size={sz + 4} />}
+                actions={[
+                  ...(onSlideshow ? [{ label: '▶  Diaporama', onSelect: () => onSlideshow(visible[0] ?? 0) }] : []),
+                  ...(onReorder ? [{ label: 'Réorganiser les pages', onSelect: () => onReorder(visible[0] ?? 1) }] : []),
+                  ...(onBulkImport ? [{ label: 'Import en masse de photos', onSelect: () => onBulkImport(activeIdx) }] : []),
+                  ...(onHistory ? [{ label: 'Historique des versions', onSelect: onHistory }] : []),
+                ]}
+              />
+            )}
           </div>
-          {!readOnly && <SaveStatus className="save d-save" state={editor.saveState} uploading={editor.uploading} />}
+          {!readOnly && <SaveStatus className="save d-save" state={editor.saveState} uploading={editor.uploading} waiting={editor.waitingPhotos} />}
 
           {/* Stickers, fond, sélection */}
           {!readOnly && (

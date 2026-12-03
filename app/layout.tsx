@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import { Caveat, DM_Sans, DM_Serif_Display } from 'next/font/google';
+import { ServiceWorker } from '@/components/pwa/ServiceWorker';
 import './globals.css';
 
 const hand = Caveat({ subsets: ['latin'], weight: ['500', '700'], variable: '--font-hand' });
@@ -9,6 +10,7 @@ const serif = DM_Serif_Display({ subsets: ['latin'], weight: '400', variable: '-
 export const metadata: Metadata = {
   title: 'Notre album',
   description: 'Album photo à créer à deux : photos, stickers, dessins et mots doux.',
+  appleWebApp: { capable: true, title: 'Notre album', statusBarStyle: 'black-translucent' },
 };
 
 export const viewport: Viewport = {
@@ -21,7 +23,10 @@ export const viewport: Viewport = {
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="fr" className={`${hand.variable} ${sans.variable} ${serif.variable}`}>
-      <body>{children}</body>
+      <body>
+        {children}
+        <ServiceWorker />
+      </body>
     </html>
   );
 }

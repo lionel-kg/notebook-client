@@ -11,11 +11,16 @@ import {
   IconCamera,
   IconChevronLeft,
   IconChevronRight,
+  IconCloudOff,
   IconEraser,
   IconEye,
   IconFrame,
   IconHeart,
+  IconHistory,
+  IconImport,
   IconPage,
+  IconPages,
+  IconPlay,
   IconPencil,
   IconPhoto,
   IconPlus,
@@ -65,11 +70,36 @@ interface Props {
   exporting?: boolean;
   onExportPdf?: () => void;
   onExportPage?: (index: number) => void;
+  /** Diaporama à partir d'une page */
+  onSlideshow?: (start: number) => void;
+  /** Réorganiser les pages (mode modification) */
+  onReorder?: (current: number) => void;
+  /** Historique des versions (mode modification) */
+  onHistory?: () => void;
+  /** Import en masse (mode modification) */
+  onBulkImport?: (page: number) => void;
+  /** Photos choisies : beaucoup d'un coup → import en masse proposé */
+  onAddPhotos?: (page: number, files: File[]) => void;
+  /** Afficher une page (après un import, une restauration…) */
+  jumpTo?: { page: number; seq: number } | null;
 }
 
 /** Vue téléphone / tablette : une page à la fois, on glisse pour tourner, panneau d'outils en bas. */
-export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readOnly = false, owner, backLabel = 'Albums', loginHref, viewers = 1, lastEditor = null, onToggleMode, onPhotoClick, exporting = false, onExportPdf, onExportPage }: Props) {
+export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readOnly = false, owner, backLabel = 'Albums', loginHref, viewers = 1, lastEditor = null, onToggleMode, onPhotoClick, exporting = false, onExportPdf, onExportPage, onSlideshow, onReorder, onHistory, onBulkImport, onAddPhotos, jumpTo }: Props) {
   const hasClip = useHasClipboard();
+  // Connexion du téléphone (pour signaler le mode hors ligne)
+  const [online, setOnline] = useState(true);
+  useEffect(() => {
+    const update = () => setOnline(navigator.onLine);
+    update();
+    window.addEventListener('online', update);
+    window.addEventListener('offline', update);
+    return () => {
+      window.removeEventListener('online', update);
+      window.removeEventListener('offline', update);
+    };
+  }, []);
+  const offline = !online || editor.saveState === 'offline';
   const [dropping, setDropping] = useState(false);
   const { pages, sel, selected } = editor;
   const n = pages.length;
@@ -86,6 +116,14 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
   useEffect(() => {
     if (pi > n - 1) setPi(n - 1);
   }, [pi, n]);
+
+  // Aller directement à une page (après un import, une restauration…)
+  useEffect(() => {
+    if (!jumpTo) return;
+    setPi(Math.max(0, Math.min(n - 1, jumpTo.page)));
+    editor.setSel(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTo?.seq]);
   useEffect(() => () => {
     if (flipTimer.current) clearTimeout(flipTimer.current);
   }, []);
@@ -147,7 +185,8 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
   const onFiles = (e: ChangeEvent<HTMLInputElement>) => {
     const files = Array.from(e.target.files ?? []);
     e.target.value = '';
-    void editor.addPhotos(cur, files);
+    if (onAddPhotos) onAddPhotos(cur, files);
+    else void editor.addPhotos(cur, files);
   };
 
   const curColor = tab === 'texte' && selected?.type === 'text' ? selected.color : editor.color;
@@ -181,6 +220,11 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
           {subtitle && <span className="hand">{subtitle}</span>}
           {owner && <span className="by">par {owner}</span>}
         </div>
+        {readOnly && onSlideshow && (
+          <button type="button" className="ic" onClick={() => onSlideshow(cur)} aria-label="Diaporama">
+            <IconPlay size={22} />
+          </button>
+        )}
         {onExportPdf && onExportPage && (
           <ExportMenu
             compact
@@ -198,7 +242,7 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
                 <IconEye size={22} />
               </button>
             )}
-            <SaveStatus className="save m-save" state={editor.saveState} uploading={editor.uploading} />
+            <SaveStatus className="save m-save" state={editor.saveState} uploading={editor.uploading} waiting={editor.waitingPhotos} />
             <button type="button" className="ic" onClick={editor.undo} disabled={!editor.canUndo} aria-label="Annuler la dernière action">
               <IconUndo size={22} />
             </button>
@@ -226,7 +270,9 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
           const r = pg?.getBoundingClientRect();
           const sc = r ? r.width / PAGE_W || 1 : 1;
           const at = r ? { x: (e.clientX - r.left) / sc, y: (e.clientY - r.top) / sc } : undefined;
-          void editor.addPhotos(cur, Array.from(e.dataTransfer.files), at);
+          const files = Array.from(e.dataTransfer.files).filter((f) => f.type.startsWith('image/'));
+          if (files.length >= 5 && onAddPhotos) onAddPhotos(cur, files);
+          else void editor.addPhotos(cur, files, at);
         }}
         ref={(el) => {
           stageRef.current = el;
@@ -308,6 +354,15 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
                   <IconPaste size={14} />
                   Coller ici
                 </button>
+              ) : offline ? (
+                <small className="m-offline">
+                  <IconCloudOff size={13} />
+                  {readOnly
+                    ? 'hors ligne'
+                    : editor.waitingPhotos > 0
+                      ? `hors ligne · ${editor.waitingPhotos} photo${editor.waitingPhotos > 1 ? 's' : ''} en attente`
+                      : 'hors ligne · gardé sur le téléphone'}
+                </small>
               ) : lastEditor || viewers > 1 ? (
                 <LiveBadge viewers={viewers} lastEditor={lastEditor} />
               ) : (
@@ -393,7 +448,7 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
 
       {!readOnly && (
       <div className="m-sheet">
-        <div className="m-drawer">
+        <div className={tab === 'page' ? 'm-drawer tall' : 'm-drawer'}>
           {tab === 'photos' && (
             <>
               <div className="h">Ajouter sur la page affichée</div>
@@ -409,7 +464,13 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
                   <input type="file" accept="image/*" capture="environment" className="vh" onChange={onFiles} />
                 </label>
               </div>
-              <div className="muted">Choisis plusieurs photos d&apos;un coup. Touche une photo pour la déplacer, l&apos;agrandir ou la tourner.</div>
+              {onBulkImport && (
+                <button type="button" className="big light sm" onClick={() => onBulkImport(cur)}>
+                  <IconImport size={20} />
+                  Import en masse (sur plusieurs pages)
+                </button>
+              )}
+              <div className="muted">Touche une photo pour la déplacer, l&apos;agrandir ou la tourner.</div>
             </>
           )}
 
@@ -515,14 +576,26 @@ export function MobileEditor({ editor, title, subtitle, deskColor, onBack, readO
                   );
                 })}
               </div>
-              <div className="grid2" style={{ gap: 10 }}>
-                <button type="button" className="big" onClick={addPage}>
-                  <IconPlus size={22} />
+              <div className="grid2" style={{ gap: 8 }}>
+                <button type="button" className="big sm" onClick={addPage}>
+                  <IconPlus size={20} />
                   Nouvelle page
                 </button>
-                <button type="button" className="big light" onClick={delPage} disabled={!canDelPage} style={{ color: '#a8322f' }}>
+                <button type="button" className="big light sm" onClick={delPage} disabled={!canDelPage} style={{ color: '#a8322f' }}>
                   Supprimer la page
                 </button>
+                {onReorder && (
+                  <button type="button" className="big light sm" onClick={() => onReorder(cur)}>
+                    <IconPages size={20} />
+                    Réorganiser
+                  </button>
+                )}
+                {onHistory && (
+                  <button type="button" className="big light sm" onClick={onHistory}>
+                    <IconHistory size={20} />
+                    Historique
+                  </button>
+                )}
               </div>
             </>
           )}

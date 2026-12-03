@@ -1,4 +1,5 @@
 import type { Page } from '@/components/album/types';
+import { localPhotoUrl, OfflineError } from './offline';
 
 export interface User {
   id: string;
@@ -45,10 +46,26 @@ export class ApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+interface RequestOpts extends RequestInit {
+  /** Exiger la réponse du serveur : pas de copie gardée pour le hors-ligne (voir public/sw.js) */
+  fresh?: boolean;
+  /** Rempli après la requête : la réponse vient de la copie gardée sur l'appareil (hors ligne) */
+  meta?: { fromCache?: boolean };
+}
+
+async function request<T>(path: string, { fresh, meta, ...init }: RequestOpts = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  const res = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' });
+  if (fresh) headers.set('X-Fresh', '1');
+  let res: Response;
+  try {
+    res = await fetch(`/api${path}`, { ...init, headers, credentials: 'same-origin' });
+  } catch {
+    throw new OfflineError(); // pas de réseau
+  }
+  // Hors ligne et rien de gardé sur l'appareil (réponse du service worker)
+  if (res.headers.get('X-Offline') === '1') throw new OfflineError();
+  if (meta) meta.fromCache = res.headers.get('X-From-Cache') === '1';
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, data.error ?? 'Erreur réseau');
@@ -64,8 +81,9 @@ export const api = {
   logout: () => request<void>('/auth/logout', { method: 'POST' }),
 
   publicAlbums: () => request<{ albums: PublicAlbumSummary[] }>('/public/albums'),
-  publicAlbum: (id: string) =>
-    request<{ album: PublicAlbum; pages: Page[]; canEdit: boolean; isOwner: boolean }>(`/public/albums/${encodeURIComponent(id)}`),
+  /** `fresh` : jamais la copie hors ligne (rattrapage après une coupure) ; `meta.fromCache` dit d'où vient la réponse. */
+  publicAlbum: (id: string, opts: { fresh?: boolean; meta?: { fromCache?: boolean } } = {}) =>
+    request<{ album: PublicAlbum; pages: Page[]; canEdit: boolean; isOwner: boolean }>(`/public/albums/${encodeURIComponent(id)}`, opts),
 
   listAlbums: () => request<{ albums: AlbumSummary[] }>('/albums'),
   createAlbum: (title: string, subtitle: string) =>
@@ -93,7 +111,8 @@ export const api = {
   },
 };
 
-export const photoUrl = (photoId: string) => `/api/photos/${photoId}`;
+/** Une photo ajoutée hors ligne s'affiche depuis l'appareil en attendant d'être envoyée. */
+export const photoUrl = (photoId: string) => localPhotoUrl(photoId) ?? `/api/photos/${photoId}`;
 export const stickerUrl = (stickerId: string) => `/api/stickers/${stickerId}/image`;
 
 export interface CustomSticker {
@@ -112,4 +131,24 @@ export const stickersApi = {
     return request<{ sticker: CustomSticker }>('/stickers', { method: 'POST', body: fd });
   },
   remove: (id: string) => request<void>(`/stickers/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+};
+
+/* ------------------------------ Historique des versions ------------------------------ */
+
+export interface VersionSummary {
+  id: string;
+  author: string;
+  kind: 'initial' | 'edit' | 'restore';
+  restoredFrom: string | null;
+  pageCount: number;
+  photoCount: number;
+  at: string;
+}
+
+export const versionsApi = {
+  list: (albumId: string) => request<{ versions: VersionSummary[] }>(`/albums/${albumId}/versions`, { fresh: true }),
+  get: (albumId: string, versionId: string) =>
+    request<{ version: { id: string; author: string; at: string; pages: Page[] } }>(`/albums/${albumId}/versions/${versionId}`, { fresh: true }),
+  restore: (albumId: string, versionId: string) =>
+    request<{ pages: Page[] }>(`/albums/${albumId}/versions/${versionId}/restore`, { method: 'POST' }),
 };
