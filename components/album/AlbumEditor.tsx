@@ -245,30 +245,34 @@ export function AlbumEditor({ albumId, title, subtitle, deskColor, initialPages,
       )}
       {readyFile && (
         <div className="toast export-ready" role="dialog" aria-label="Export prêt">
-          <span>{readyFile.type === 'application/pdf' ? 'Ton PDF est prêt' : 'Ton image est prête'}</span>
-          <button
-            type="button"
-            className="chip"
-            onClick={() => {
-              navigator.share({ files: [readyFile], title }).catch(() => undefined);
-              setReadyFile(null);
-            }}
-          >
-            Partager
-          </button>
-          <button
-            type="button"
-            className="chip"
-            onClick={() => {
-              downloadBlob(readyFile, readyFile.name);
-              setReadyFile(null);
-            }}
-          >
-            Enregistrer
-          </button>
-          <button type="button" onClick={() => setReadyFile(null)} aria-label="Fermer">
-            ×
-          </button>
+          <div className="er-head">
+            <span>{readyFile.type === 'application/pdf' ? 'Ton PDF est prêt' : 'Ton image est prête'}</span>
+            <button type="button" className="er-close" onClick={() => setReadyFile(null)} aria-label="Fermer">
+              ×
+            </button>
+          </div>
+          <div className="er-actions">
+            <button
+              type="button"
+              className="chip primary"
+              onClick={() => {
+                navigator.share({ files: [readyFile], title }).catch(() => undefined);
+                setReadyFile(null);
+              }}
+            >
+              Partager
+            </button>
+            <button
+              type="button"
+              className="chip"
+              onClick={() => {
+                downloadBlob(readyFile, readyFile.name);
+                setReadyFile(null);
+              }}
+            >
+              Enregistrer
+            </button>
+          </div>
         </div>
       )}
       {editor.error && (
